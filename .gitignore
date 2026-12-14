@@ -4,3 +4,4 @@
 *.keystore
 export_presets.cfg
 android/build/
+*.tmp
