@@ -1,0 +1,36 @@
+[gd_scene format=3 uid="uid://c174ruk1c5d10"]
+
+[ext_resource type="Script" uid="uid://c6cdxgo4rxt2t" path="res://main.gd" id="1_0fbet"]
+
+[node name="Control" type="Control" unique_id=2084477711]
+layout_mode = 3
+anchors_preset = 0
+offset_left = -55.0
+offset_top = -25.0
+offset_right = 40.0
+offset_bottom = 40.0
+script = ExtResource("1_0fbet")
+
+[node name="Label" type="Label" parent="." unique_id=742938383]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 2.979
+anchor_top = 4.75
+anchor_right = 2.979
+anchor_bottom = 4.75
+offset_left = -69.005005
+offset_top = 161.25
+offset_right = 110.994995
+offset_bottom = 228.25
+theme_override_font_sizes/font_size = 48
+text = "Coins: 0"
+
+[node name="Button" type="Button" parent="." unique_id=277442426]
+custom_minimum_size = Vector2(300, 150)
+layout_mode = 0
+offset_left = 143.0
+offset_top = 279.0
+offset_right = 443.0
+offset_bottom = 429.0
+theme_override_font_sizes/font_size = 48
+text = "Tap"
