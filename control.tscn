@@ -25,12 +25,9 @@ offset_bottom = 228.25
 theme_override_font_sizes/font_size = 48
 text = "Coins: 0"
 
-[node name="Button" type="Button" parent="." unique_id=277442426]
-custom_minimum_size = Vector2(300, 150)
+[node name="Grid" type="GridContainer" parent="." unique_id=493385873]
 layout_mode = 0
-offset_left = 143.0
-offset_top = 279.0
-offset_right = 443.0
-offset_bottom = 429.0
-theme_override_font_sizes/font_size = 48
-text = "Tap"
+offset_left = 20.0
+offset_top = 150.0
+offset_right = 60.0
+offset_bottom = 190.0
