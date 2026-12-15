@@ -7,6 +7,11 @@ var tiles: Array[Button] = []
 
 
 func _ready() -> void:
+	label.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	label.position = Vector2(20, 30)
+	label.add_theme_font_size_override("font_size", 40)
+	grid.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	grid.position = Vector2(20, 120)
 	GameState.coins_changed.connect(_refresh_coins)
 	grid.columns = 5
 	for i in GameState.PLOT_COUNT:
