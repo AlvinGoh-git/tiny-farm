@@ -13,6 +13,8 @@ var board_slots: Array[Slot] = []
 var crop_buttons: Array[Button] = []
 var board_grid: GridContainer
 var sell_slot: Slot
+var growth_button: Button
+var board_button: Button
 
 
 func _ready() -> void:
@@ -57,7 +59,7 @@ func _ready() -> void:
 	board_grid.add_theme_constant_override("h_separation", GAP)
 	board_grid.add_theme_constant_override("v_separation", GAP)
 	box.add_child(board_grid)
-	for i in GameState.BOARD_SIZE:
+	for i in GameState.BOARD_MAX:
 		var s := Slot.new()
 		s.kind = Slot.Kind.BOARD
 		s.index = i
@@ -70,6 +72,18 @@ func _ready() -> void:
 	sell_slot.dropped_on.connect(_on_drop)
 	box.add_child(sell_slot)
 
+	var shop_row := HBoxContainer.new()
+	shop_row.add_theme_constant_override("separation", GAP)
+	box.add_child(shop_row)
+	growth_button = Button.new()
+	growth_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	growth_button.pressed.connect(_on_growth_pressed)
+	shop_row.add_child(growth_button)
+	board_button = Button.new()
+	board_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_button.pressed.connect(_on_board_pressed)
+	shop_row.add_child(board_button)
+
 	var t := Timer.new()
 	t.wait_time = 0.5
 	t.autostart = true
@@ -77,7 +91,9 @@ func _ready() -> void:
 	add_child(t)
 
 	GameState.coins_changed.connect(_refresh_coins)
+	GameState.coins_changed.connect(_refresh_shop)
 	GameState.board_changed.connect(_refresh_board)
+	GameState.upgrades_changed.connect(_on_upgrades_changed)
 	get_viewport().size_changed.connect(_layout)
 
 	_layout()
@@ -85,12 +101,13 @@ func _ready() -> void:
 	_refresh_crops()
 	_refresh_grid()
 	_refresh_board()
+	_refresh_shop()
 
 
 func _layout() -> void:
 	var vp := get_viewport_rect().size
 	var tw := floorf((vp.x - MARGIN * 2 - GAP * (COLS - 1)) / COLS)
-	var th := minf(tw, floorf((vp.y - 200.0) / 8.8))
+	var th := minf(tw, floorf((vp.y - 330.0) / 9.8))
 	th = maxf(th, 30.0)
 	for s in plot_slots:
 		s.custom_minimum_size = Vector2(tw, th)
@@ -128,11 +145,20 @@ func _on_crop_pressed(c: int) -> void:
 
 
 func _on_plot_tapped(s: Slot) -> void:
-	var st := GameState.plot_state(s.index)
+	var i := s.index
+	if not GameState.plot_unlocked(i):
+		if i == GameState.next_plot_index():
+			var price := GameState.next_plot_price()
+			if GameState.buy_plot():
+				_pop(s)
+			else:
+				_hint("Need %d coins" % price)
+		return
+	var st := GameState.plot_state(i)
 	if st == "ready" and GameState.first_empty_slot() == -1:
 		_hint("Board full! Merge or sell first")
 		return
-	GameState.tap_plot(s.index)
+	GameState.tap_plot(i)
 	if st != "growing":
 		_pop(s)
 	_refresh_grid()
@@ -143,6 +169,8 @@ func _on_drop(from: int, to_slot: Slot) -> void:
 		GameState.sell_at(from)
 		_pop(to_slot)
 		return
+	if to_slot.lock_state != 0:
+		return
 	var result := GameState.drop_on_board(from, to_slot.index)
 	if result == "merge":
 		_pop(board_slots[to_slot.index])
@@ -150,15 +178,54 @@ func _on_drop(from: int, to_slot: Slot) -> void:
 		_hint("Need %d matching items" % GameState.MERGE_COUNT)
 
 
+func _on_growth_pressed() -> void:
+	var price := GameState.growth_price()
+	if price < 0:
+		return
+	if not GameState.buy_growth():
+		_hint("Need %d coins" % price)
+
+
+func _on_board_pressed() -> void:
+	var price := GameState.board_price()
+	if price < 0:
+		return
+	if not GameState.buy_board():
+		_hint("Need %d coins" % price)
+
+
+func _on_upgrades_changed() -> void:
+	_refresh_crops()
+	_refresh_grid()
+	_refresh_board()
+	_refresh_shop()
+
+
 func _refresh_coins(value: int) -> void:
 	label.text = "Coins: %d" % value
+
+
+func _refresh_shop(_value: int = 0) -> void:
+	var gp := GameState.growth_price()
+	if gp < 0:
+		growth_button.text = "Growth MAX"
+		_set_color(growth_button, Color("3a3f4a"))
+	else:
+		growth_button.text = "Growth Lv%d: %d" % [GameState.growth_level, gp]
+		_set_color(growth_button, Color("2e7d32") if GameState.coins >= gp else Color("4a4f58"))
+	var bp := GameState.board_price()
+	if bp < 0:
+		board_button.text = "Board MAX"
+		_set_color(board_button, Color("3a3f4a"))
+	else:
+		board_button.text = "Board +5: %d" % bp
+		_set_color(board_button, Color("2e7d32") if GameState.coins >= bp else Color("4a4f58"))
 
 
 func _refresh_crops() -> void:
 	for c in crop_buttons.size():
 		var crop_name: String = GameState.CROPS[c]["name"]
-		var secs: int = GameState.CROPS[c]["grow"]
-		crop_buttons[c].text = "%s %ds" % [crop_name, secs]
+		crop_buttons[c].text = "%s %ds" % [crop_name, GameState.crop_grow_time(c)]
 		var shade := 0.0 if c == GameState.selected_crop else 0.55
 		_set_color(crop_buttons[c], CROP_COLORS[c].darkened(shade))
 
@@ -166,15 +233,23 @@ func _refresh_crops() -> void:
 func _refresh_grid() -> void:
 	for i in plot_slots.size():
 		var s := plot_slots[i]
-		match GameState.plot_state(i):
+		var st := GameState.plot_state(i)
+		s.crop = -1
+		s.is_ready = false
+		s.progress = 0.0
+		s.caption = ""
+		s.lock_state = 0
+		match st:
+			"locked":
+				if i == GameState.next_plot_index():
+					s.lock_state = 2
+					s.price = GameState.next_plot_price()
+				else:
+					s.lock_state = 1
 			"empty":
-				s.crop = -1
-				s.is_ready = false
-				s.progress = 0.0
 				s.caption = "Plant"
 			"growing":
 				s.crop = GameState.plot_crop[i]
-				s.is_ready = false
 				var total: int = GameState.grow_time(i)
 				s.progress = 1.0 - float(GameState.seconds_left(i)) / float(total)
 				s.caption = "%ds" % GameState.seconds_left(i)
@@ -182,15 +257,15 @@ func _refresh_grid() -> void:
 				s.crop = GameState.plot_crop[i]
 				s.is_ready = true
 				s.progress = 1.0
-				s.caption = ""
 		s.queue_redraw()
 
 
 func _refresh_board() -> void:
 	for i in board_slots.size():
 		var s := board_slots[i]
+		s.lock_state = 1 if i >= GameState.board_size else 0
 		var code: int = GameState.board[i]
-		if code == 0:
+		if code == 0 or s.lock_state != 0:
 			s.crop = -1
 		else:
 			s.crop = GameState.item_crop(code)

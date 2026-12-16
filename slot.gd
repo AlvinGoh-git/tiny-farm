@@ -17,6 +17,8 @@ var level := 1
 var progress := 0.0
 var is_ready := false
 var caption := ""
+var lock_state := 0  # 0 = open, 1 = locked, 2 = can be bought
+var price := 0
 
 
 static func crop_texture(c: int) -> Texture2D:
@@ -32,7 +34,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _get_drag_data(_at_position: Vector2) -> Variant:
-	if kind != Kind.BOARD or crop < 0:
+	if kind != Kind.BOARD or crop < 0 or lock_state != 0:
 		return null
 	var preview := Slot.new()
 	preview.kind = Kind.BOARD
@@ -48,7 +50,7 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
-	return kind != Kind.PLOT and data is Dictionary and data.has("from")
+	return kind != Kind.PLOT and lock_state == 0 and data is Dictionary and data.has("from")
 
 
 func _drop_data(_at_position: Vector2, data: Variant) -> void:
@@ -74,6 +76,13 @@ func _tri(a: Vector2, b: Vector2, c: Vector2, col: Color) -> void:
 	pts.append(b)
 	pts.append(c)
 	draw_colored_polygon(pts, col)
+
+
+func _draw_lock(center: Vector2, u: float, col: Color) -> void:
+	var w := u * 0.7
+	var h := u * 0.5
+	draw_arc(center + Vector2(0, -h * 0.1), w * 0.32, PI, TAU, 12, col, maxf(2.0, u * 0.1))
+	draw_rect(Rect2(center + Vector2(-w / 2.0, -h * 0.1), Vector2(w, h)), col)
 
 
 func _draw_crop(center: Vector2, u: float, c: int) -> void:
@@ -106,19 +115,32 @@ func _draw_crop(center: Vector2, u: float, c: int) -> void:
 func _draw() -> void:
 	var bg := StyleBoxFlat.new()
 	bg.set_corner_radius_all(14)
-	if kind == Kind.PLOT:
+	if lock_state == 1:
+		bg.bg_color = Color("2a2d34")
+	elif lock_state == 2:
+		bg.bg_color = Color("4a3b1f")
+		bg.border_color = Color("ffd54a")
+		bg.set_border_width_all(3)
+	elif kind == Kind.PLOT:
 		bg.bg_color = Color("6b4a2f")
 	elif kind == Kind.BOARD:
 		bg.bg_color = Color("3a3f4a")
 	else:
 		bg.bg_color = Color("8a3b3b")
-	if is_ready:
+	if is_ready and lock_state == 0:
 		bg.border_color = Color("ffd54a")
 		bg.set_border_width_all(4)
 	bg.draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 	var center := size / 2.0
 	var u := minf(size.x, size.y) * 0.5
+	if lock_state == 1:
+		_draw_lock(center, u, Color(1, 1, 1, 0.22))
+		return
+	if lock_state == 2:
+		_draw_lock(center + Vector2(0, -u * 0.2), u * 0.85, Color("ffd54a"))
+		_text(str(price), Vector2(0, size.y - 8.0), 18, Color("ffd54a"))
+		return
 	if kind == Kind.SELL:
 		_text("DROP HERE TO SELL", Vector2(0, center.y + 8.0), 22, Color.WHITE)
 	elif kind == Kind.PLOT:
