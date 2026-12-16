@@ -1,12 +1,16 @@
 extends Node
 
 const SOUNDS := ["plant", "harvest", "merge", "coin", "order", "levelup", "error"]
+const SETTINGS_PATH := "user://settings.json"
 
 var streams := {}
 var players: Array[AudioStreamPlayer] = []
+var sound_on := true
+var volume := 0.8
 
 
 func _ready() -> void:
+	load_settings()
 	for n in SOUNDS:
 		var path := "res://sfx/%s.wav" % n
 		if ResourceLoader.exists(path):
@@ -15,9 +19,45 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		players.append(p)
+	_apply_volume()
+
+
+func _apply_volume() -> void:
+	for p in players:
+		p.volume_db = linear_to_db(maxf(volume, 0.0001))
+
+
+func set_sound_on(value: bool) -> void:
+	sound_on = value
+	save_settings()
+
+
+func set_volume(value: float) -> void:
+	volume = clampf(value, 0.0, 1.0)
+	_apply_volume()
+	save_settings()
+
+
+func save_settings() -> void:
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify({"sound_on": sound_on, "volume": volume}))
+
+
+func load_settings() -> void:
+	if not FileAccess.file_exists(SETTINGS_PATH):
+		return
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+	var parsed = JSON.parse_string(f.get_as_text())
+	if parsed is Dictionary:
+		sound_on = bool(parsed.get("sound_on", true))
+		volume = clampf(float(parsed.get("volume", 0.8)), 0.0, 1.0)
 
 
 func play(sound_name: String) -> void:
+	if not sound_on or volume <= 0.0:
+		return
 	if not streams.has(sound_name):
 		return
 	for p in players:

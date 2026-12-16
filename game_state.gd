@@ -409,3 +409,24 @@ func load_game() -> void:
 	var parsed = JSON.parse_string(f.get_as_text())
 	if parsed is Dictionary:
 		from_dict(parsed)
+		
+		
+func reset_all() -> void:
+	coins = 0
+	selected_crop = 0
+	plots_unlocked = PLOT_START
+	board_size = BOARD_START
+	growth_level = 0
+	player_level = 1
+	xp = 0
+	orders.clear()
+	plots.fill(0)
+	plot_crop.fill(0)
+	board.fill(0)
+	ensure_orders()
+	coins_changed.emit(coins)
+	board_changed.emit()
+	upgrades_changed.emit()
+	orders_changed.emit()
+	xp_changed.emit()
+	save_game()
