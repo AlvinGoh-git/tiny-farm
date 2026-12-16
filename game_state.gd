@@ -5,9 +5,10 @@ signal board_changed
 signal upgrades_changed
 signal orders_changed
 signal xp_changed
+signal milestones_changed
 
 const SAVE_PATH := "user://save.json"
-const SAVE_VERSION := 5
+const SAVE_VERSION := 6
 const PLOT_COUNT := 25
 const PLOT_START := 9
 const PLOT_ORDER := [0, 1, 2, 5, 6, 7, 10, 11, 12, 3, 8, 13, 4, 9, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
@@ -27,6 +28,15 @@ const CROPS := [
 ]
 const SELL_PRICE := [0, 2, 8, 30, 120, 500]
 
+# Permanent goals. IDs must remain stable so existing claimed rewards stay claimed.
+const MILESTONES := [
+	{"id": "harvest_10", "title": "First Harvests", "description": "Harvest 10 crops", "type": "harvests", "target": 10, "coins": 80, "xp": 10},
+	{"id": "merge_5", "title": "Getting Better", "description": "Merge 5 items", "type": "merges", "target": 5, "coins": 120, "xp": 15},
+	{"id": "orders_3", "title": "Helpful Farmer", "description": "Complete 3 orders", "type": "orders", "target": 3, "coins": 150, "xp": 20},
+	{"id": "plots_12", "title": "Growing Farm", "description": "Unlock 12 farm plots", "type": "plots", "target": 12, "coins": 200, "xp": 25},
+	{"id": "level_5", "title": "Rising Star", "description": "Reach player level 5", "type": "level", "target": 5, "coins": 300, "xp": 40},
+]
+
 var coins: int = 0
 var last_save_unix: int = 0
 var selected_crop: int = 0
@@ -40,6 +50,10 @@ var plots: Array = []
 var plot_crop: Array = []
 var board: Array = []
 var plot_rank: Dictionary = {}
+var total_harvests: int = 0
+var total_merges: int = 0
+var total_orders: int = 0
+var claimed_milestones: Array = []
 
 
 func _ready() -> void:
@@ -100,6 +114,7 @@ func add_xp(amount: int) -> void:
 	xp_changed.emit()
 	if leveled:
 		upgrades_changed.emit()
+		milestones_changed.emit()
 	save_game()
 
 
@@ -165,8 +180,10 @@ func deliver(i: int) -> bool:
 	var reward := int(o["reward"])
 	var xp_gain := int(o["xp"])
 	orders[i] = make_order()
+	total_orders += 1
 	board_changed.emit()
 	orders_changed.emit()
+	milestones_changed.emit()
 	add_xp(xp_gain)
 	add_coins(reward)
 	return true
@@ -196,6 +213,7 @@ func buy_plot() -> bool:
 		return false
 	plots_unlocked += 1
 	upgrades_changed.emit()
+	milestones_changed.emit()
 	save_game()
 	return true
 
@@ -281,7 +299,9 @@ func tap_plot(i: int) -> void:
 				return
 			board[slot] = plot_crop[i] * 10 + 1
 			plots[i] = 0
+			total_harvests += 1
 			board_changed.emit()
+			milestones_changed.emit()
 			save_game()
 
 
@@ -310,7 +330,9 @@ func drop_on_board(from: int, to: int) -> String:
 		for k in need:
 			board[others[k]] = 0
 		board[to] = a + 1
+		total_merges += 1
 		result = "merge"
+		milestones_changed.emit()
 	else:
 		board[from] = b
 		board[to] = a
@@ -348,6 +370,10 @@ func to_dict() -> Dictionary:
 		"player_level": player_level,
 		"xp": xp,
 		"orders": orders,
+		"total_harvests": total_harvests,
+		"total_merges": total_merges,
+		"total_orders": total_orders,
+		"claimed_milestones": claimed_milestones,
 		"last_save_unix": _now(),
 	}
 
@@ -358,8 +384,17 @@ func _fill_from(target: Array, saved: Array) -> void:
 
 
 func from_dict(d: Dictionary) -> void:
-	coins = int(d.get("coins", 0))
+	coins = maxi(0, int(d.get("coins", 0)))
 	last_save_unix = int(d.get("last_save_unix", 0))
+	total_harvests = maxi(0, int(d.get("total_harvests", 0)))
+	total_merges = maxi(0, int(d.get("total_merges", 0)))
+	total_orders = maxi(0, int(d.get("total_orders", 0)))
+	claimed_milestones.clear()
+	var saved_claims = d.get("claimed_milestones", [])
+	if saved_claims is Array:
+		for milestone_id in saved_claims:
+			if _milestone_exists(str(milestone_id)) and not claimed_milestones.has(str(milestone_id)):
+				claimed_milestones.append(str(milestone_id))
 	player_level = maxi(1, int(d.get("player_level", 1)))
 	xp = maxi(0, int(d.get("xp", 0)))
 	selected_crop = clampi(int(d.get("selected_crop", 0)), 0, CROPS.size() - 1)
@@ -392,6 +427,60 @@ func from_dict(d: Dictionary) -> void:
 	board_changed.emit()
 	upgrades_changed.emit()
 	xp_changed.emit()
+	milestones_changed.emit()
+
+
+# ---------- milestones ----------
+
+func _milestone_exists(milestone_id: String) -> bool:
+	for milestone in MILESTONES:
+		if str(milestone["id"]) == milestone_id:
+			return true
+	return false
+
+
+func milestone_progress(milestone_id: String) -> int:
+	for milestone in MILESTONES:
+		if str(milestone["id"]) != milestone_id:
+			continue
+		match str(milestone["type"]):
+			"harvests":
+				return total_harvests
+			"merges":
+				return total_merges
+			"orders":
+				return total_orders
+			"plots":
+				return plots_unlocked
+			"level":
+				return player_level
+	return 0
+
+
+func milestone_is_claimed(milestone_id: String) -> bool:
+	return claimed_milestones.has(milestone_id)
+
+
+func milestone_is_complete(milestone_id: String) -> bool:
+	for milestone in MILESTONES:
+		if str(milestone["id"]) == milestone_id:
+			return milestone_progress(milestone_id) >= int(milestone["target"])
+	return false
+
+
+func claim_milestone(milestone_id: String) -> bool:
+	if milestone_is_claimed(milestone_id) or not milestone_is_complete(milestone_id):
+		return false
+	for milestone in MILESTONES:
+		if str(milestone["id"]) != milestone_id:
+			continue
+		claimed_milestones.append(milestone_id)
+		add_coins(int(milestone["coins"]))
+		add_xp(int(milestone["xp"]))
+		milestones_changed.emit()
+		save_game()
+		return true
+	return false
 
 
 func save_game() -> void:
@@ -420,6 +509,10 @@ func reset_all() -> void:
 	player_level = 1
 	xp = 0
 	orders.clear()
+	total_harvests = 0
+	total_merges = 0
+	total_orders = 0
+	claimed_milestones.clear()
 	plots.fill(0)
 	plot_crop.fill(0)
 	board.fill(0)
@@ -429,4 +522,5 @@ func reset_all() -> void:
 	upgrades_changed.emit()
 	orders_changed.emit()
 	xp_changed.emit()
+	milestones_changed.emit()
 	save_game()
