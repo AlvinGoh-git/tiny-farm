@@ -4,6 +4,7 @@ const COLS := 5
 const GAP := 8
 const MARGIN := 24
 const CROP_COLORS := [Color("e8c547"), Color("f08a24"), Color("6bbf59")]
+const GOLD := Color("ffd54a")
 
 @onready var label: Label = $Label
 @onready var grid: GridContainer = $Grid
@@ -139,6 +140,10 @@ func _layout() -> void:
 	sell_slot.custom_minimum_size = Vector2(0, th * 0.8)
 
 
+func _center(c: Control) -> Vector2:
+	return c.global_position + c.size / 2.0
+
+
 func _pop(c: Control) -> void:
 	c.pivot_offset = c.size / 2.0
 	c.scale = Vector2(1.25, 1.25)
@@ -148,6 +153,7 @@ func _pop(c: Control) -> void:
 
 
 func _hint(msg: String) -> void:
+	Fx.play("error")
 	label.text = msg
 	get_tree().create_timer(1.2).timeout.connect(func(): _refresh_coins())
 
@@ -172,8 +178,18 @@ func _on_crop_pressed(c: int) -> void:
 
 
 func _on_order_pressed(i: int) -> void:
+	var o: Dictionary = GameState.orders[i]
+	var reward := int(o["reward"])
+	var level_before := GameState.player_level
 	if GameState.deliver(i):
+		var pos := _center(order_buttons[i])
 		_pop(order_buttons[i])
+		Fx.play("order")
+		Fx.burst(self, pos, GOLD)
+		Fx.float_text(self, "+%d" % reward, pos, GOLD)
+		if GameState.player_level > level_before:
+			Fx.play("levelup")
+			Fx.float_text(self, "LEVEL UP!", Vector2(size.x / 2.0, 260.0), Color.WHITE, 52)
 	else:
 		_hint("Need more items on the board")
 
@@ -185,6 +201,8 @@ func _on_plot_tapped(s: Slot) -> void:
 			var price := GameState.next_plot_price()
 			if GameState.buy_plot():
 				_pop(s)
+				Fx.play("coin")
+				Fx.burst(self, _center(s), GOLD)
 			else:
 				_hint("Need %d coins" % price)
 		return
@@ -192,22 +210,41 @@ func _on_plot_tapped(s: Slot) -> void:
 	if st == "ready" and GameState.first_empty_slot() == -1:
 		_hint("Board full! Merge or sell first")
 		return
+	var crop_idx: int = GameState.plot_crop[i]
 	GameState.tap_plot(i)
-	if st != "growing":
+	if st == "empty":
+		Fx.play("plant")
+		_pop(s)
+	elif st == "ready":
+		Fx.play("harvest")
+		Fx.burst(self, _center(s), CROP_COLORS[crop_idx])
 		_pop(s)
 	_refresh_grid()
 
 
 func _on_drop(from: int, to_slot: Slot) -> void:
 	if to_slot.kind == Slot.Kind.SELL:
+		var gain := 0
+		if from < GameState.board_size and GameState.board[from] != 0:
+			var code: int = GameState.board[from]
+			var mult: int = GameState.CROPS[GameState.item_crop(code)]["mult"]
+			gain = GameState.SELL_PRICE[GameState.item_level(code)] * mult
 		GameState.sell_at(from)
+		if gain > 0:
+			Fx.play("coin")
+			Fx.float_text(self, "+%d" % gain, _center(to_slot), GOLD)
 		_pop(to_slot)
 		return
 	if to_slot.lock_state != 0:
 		return
 	var result := GameState.drop_on_board(from, to_slot.index)
 	if result == "merge":
-		_pop(board_slots[to_slot.index])
+		var target := board_slots[to_slot.index]
+		var code: int = GameState.board[to_slot.index]
+		_pop(target)
+		Fx.play("merge")
+		Fx.burst(self, _center(target), CROP_COLORS[GameState.item_crop(code)])
+		Fx.float_text(self, "L%d" % GameState.item_level(code), _center(target), Color.WHITE)
 	elif result == "need_more":
 		_hint("Need %d matching items" % GameState.MERGE_COUNT)
 
@@ -216,7 +253,10 @@ func _on_growth_pressed() -> void:
 	var price := GameState.growth_price()
 	if price < 0:
 		return
-	if not GameState.buy_growth():
+	if GameState.buy_growth():
+		Fx.play("coin")
+		Fx.burst(self, _center(growth_button), GOLD)
+	else:
 		_hint("Need %d coins" % price)
 
 
@@ -224,7 +264,10 @@ func _on_board_pressed() -> void:
 	var price := GameState.board_price()
 	if price < 0:
 		return
-	if not GameState.buy_board():
+	if GameState.buy_board():
+		Fx.play("coin")
+		Fx.burst(self, _center(board_button), GOLD)
+	else:
 		_hint("Need %d coins" % price)
 
 
