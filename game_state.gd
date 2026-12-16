@@ -3,9 +3,11 @@ extends Node
 signal coins_changed(value: int)
 signal board_changed
 signal upgrades_changed
+signal orders_changed
+signal xp_changed
 
 const SAVE_PATH := "user://save.json"
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5
 const PLOT_COUNT := 25
 const PLOT_START := 9
 const PLOT_ORDER := [0, 1, 2, 5, 6, 7, 10, 11, 12, 3, 8, 13, 4, 9, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
@@ -17,10 +19,11 @@ const MAX_LEVEL := 5
 const MERGE_COUNT := 2
 const GROWTH_FACTOR := 0.9
 const GROWTH_PRICES := [150, 400, 900, 1800, 3500]
+const ORDER_COUNT := 3
 const CROPS := [
-	{"name": "Wheat", "grow": 8, "mult": 1},
-	{"name": "Carrot", "grow": 15, "mult": 2},
-	{"name": "Corn", "grow": 25, "mult": 3},
+	{"name": "Wheat", "grow": 8, "mult": 1, "unlock": 1},
+	{"name": "Carrot", "grow": 15, "mult": 2, "unlock": 2},
+	{"name": "Corn", "grow": 25, "mult": 3, "unlock": 3},
 ]
 const SELL_PRICE := [0, 2, 8, 30, 120, 500]
 
@@ -30,6 +33,9 @@ var selected_crop: int = 0
 var plots_unlocked: int = PLOT_START
 var board_size: int = BOARD_START
 var growth_level: int = 0
+var player_level: int = 1
+var xp: int = 0
+var orders: Array = []
 var plots: Array = []
 var plot_crop: Array = []
 var board: Array = []
@@ -46,7 +52,9 @@ func _ready() -> void:
 	board.resize(BOARD_MAX)
 	board.fill(0)
 	load_game()
-	# coins += 5000  # TEST ONLY: remove the # to get +5000 coins on every start, then put it back
+	ensure_orders()
+	# coins += 5000  # TEST ONLY: remove the # to get +5000 coins on every start
+	# add_xp(200)  # TEST ONLY: remove the # to gain XP on every start
 
 
 func _now() -> int:
@@ -73,6 +81,94 @@ func spend_coins(amount: int) -> bool:
 	coins -= amount
 	coins_changed.emit(coins)
 	save_game()
+	return true
+
+
+# ---------- player level ----------
+
+func xp_needed() -> int:
+	return 30 * player_level
+
+
+func add_xp(amount: int) -> void:
+	xp += amount
+	var leveled := false
+	while xp >= xp_needed():
+		xp -= xp_needed()
+		player_level += 1
+		leveled = true
+	xp_changed.emit()
+	if leveled:
+		upgrades_changed.emit()
+	save_game()
+
+
+func crop_unlocked(c: int) -> bool:
+	return player_level >= int(CROPS[c]["unlock"])
+
+
+# ---------- orders ----------
+
+func make_order() -> Dictionary:
+	var avail: Array = []
+	for c in CROPS.size():
+		if crop_unlocked(c):
+			avail.append(c)
+	var crop: int = avail[randi() % avail.size()]
+	var max_lv := clampi(1 + player_level, 1, MAX_LEVEL)
+	var lv := randi_range(1, max_lv)
+	var count := randi_range(2, 3) if lv == 1 else randi_range(1, 2)
+	var mult: int = CROPS[crop]["mult"]
+	var base: int = SELL_PRICE[lv] * mult * count
+	return {
+		"crop": crop,
+		"level": lv,
+		"count": count,
+		"reward": roundi(base * 1.5) + 10,
+		"xp": 5 * lv * count,
+	}
+
+
+func ensure_orders() -> void:
+	while orders.size() < ORDER_COUNT:
+		orders.append(make_order())
+
+
+func board_count_of(code: int) -> int:
+	var n := 0
+	for i in board_size:
+		if board[i] == code:
+			n += 1
+	return n
+
+
+func order_code(i: int) -> int:
+	var o: Dictionary = orders[i]
+	return int(o["crop"]) * 10 + int(o["level"])
+
+
+func can_deliver(i: int) -> bool:
+	var o: Dictionary = orders[i]
+	return board_count_of(order_code(i)) >= int(o["count"])
+
+
+func deliver(i: int) -> bool:
+	if not can_deliver(i):
+		return false
+	var o: Dictionary = orders[i]
+	var code := order_code(i)
+	var need := int(o["count"])
+	for s in board_size:
+		if need > 0 and board[s] == code:
+			board[s] = 0
+			need -= 1
+	var reward := int(o["reward"])
+	var xp_gain := int(o["xp"])
+	orders[i] = make_order()
+	board_changed.emit()
+	orders_changed.emit()
+	add_xp(xp_gain)
+	add_coins(reward)
 	return true
 
 
@@ -249,6 +345,9 @@ func to_dict() -> Dictionary:
 		"plots_unlocked": plots_unlocked,
 		"board_size": board_size,
 		"growth_level": growth_level,
+		"player_level": player_level,
+		"xp": xp,
+		"orders": orders,
 		"last_save_unix": _now(),
 	}
 
@@ -261,7 +360,11 @@ func _fill_from(target: Array, saved: Array) -> void:
 func from_dict(d: Dictionary) -> void:
 	coins = int(d.get("coins", 0))
 	last_save_unix = int(d.get("last_save_unix", 0))
+	player_level = maxi(1, int(d.get("player_level", 1)))
+	xp = maxi(0, int(d.get("xp", 0)))
 	selected_crop = clampi(int(d.get("selected_crop", 0)), 0, CROPS.size() - 1)
+	if not crop_unlocked(selected_crop):
+		selected_crop = 0
 	plots_unlocked = clampi(int(d.get("plots_unlocked", PLOT_START)), PLOT_START, PLOT_COUNT)
 	board_size = clampi(int(d.get("board_size", BOARD_START)), BOARD_START, BOARD_MAX)
 	growth_level = clampi(int(d.get("growth_level", 0)), 0, GROWTH_PRICES.size())
@@ -271,9 +374,24 @@ func from_dict(d: Dictionary) -> void:
 	for i in PLOT_COUNT:
 		if not plot_unlocked(i):
 			plots[i] = 0
+	orders.clear()
+	var saved_orders = d.get("orders", [])
+	if saved_orders is Array:
+		for o in saved_orders:
+			if o is Dictionary and o.has("crop") and o.has("level") and o.has("count"):
+				orders.append({
+					"crop": clampi(int(o["crop"]), 0, CROPS.size() - 1),
+					"level": clampi(int(o["level"]), 1, MAX_LEVEL),
+					"count": maxi(1, int(o["count"])),
+					"reward": int(o.get("reward", 10)),
+					"xp": int(o.get("xp", 5)),
+				})
+	while orders.size() > ORDER_COUNT:
+		orders.pop_back()
 	coins_changed.emit(coins)
 	board_changed.emit()
 	upgrades_changed.emit()
+	xp_changed.emit()
 
 
 func save_game() -> void:

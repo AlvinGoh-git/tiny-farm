@@ -11,10 +11,12 @@ const CROP_COLORS := [Color("e8c547"), Color("f08a24"), Color("6bbf59")]
 var plot_slots: Array[Slot] = []
 var board_slots: Array[Slot] = []
 var crop_buttons: Array[Button] = []
+var order_buttons: Array[Button] = []
 var board_grid: GridContainer
 var sell_slot: Slot
 var growth_button: Button
 var board_button: Button
+var xp_bar: ProgressBar
 
 
 func _ready() -> void:
@@ -30,7 +32,24 @@ func _ready() -> void:
 
 	label.reparent(box)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 36)
+	label.add_theme_font_size_override("font_size", 34)
+
+	xp_bar = ProgressBar.new()
+	xp_bar.show_percentage = false
+	xp_bar.custom_minimum_size = Vector2(0, 12)
+	box.add_child(xp_bar)
+
+	var order_row := HBoxContainer.new()
+	order_row.add_theme_constant_override("separation", GAP)
+	box.add_child(order_row)
+	for i in GameState.ORDER_COUNT:
+		var ob := Button.new()
+		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ob.custom_minimum_size = Vector2(0, 60)
+		ob.add_theme_font_size_override("font_size", 15)
+		ob.pressed.connect(_on_order_pressed.bind(i))
+		order_row.add_child(ob)
+		order_buttons.append(ob)
 
 	var crop_row := HBoxContainer.new()
 	crop_row.add_theme_constant_override("separation", GAP)
@@ -92,22 +111,26 @@ func _ready() -> void:
 
 	GameState.coins_changed.connect(_refresh_coins)
 	GameState.coins_changed.connect(_refresh_shop)
+	GameState.xp_changed.connect(_refresh_coins)
 	GameState.board_changed.connect(_refresh_board)
+	GameState.board_changed.connect(_refresh_orders)
+	GameState.orders_changed.connect(_refresh_orders)
 	GameState.upgrades_changed.connect(_on_upgrades_changed)
 	get_viewport().size_changed.connect(_layout)
 
 	_layout()
-	_refresh_coins(GameState.coins)
+	_refresh_coins()
 	_refresh_crops()
 	_refresh_grid()
 	_refresh_board()
+	_refresh_orders()
 	_refresh_shop()
 
 
 func _layout() -> void:
 	var vp := get_viewport_rect().size
 	var tw := floorf((vp.x - MARGIN * 2 - GAP * (COLS - 1)) / COLS)
-	var th := minf(tw, floorf((vp.y - 330.0) / 9.8))
+	var th := minf(tw, floorf((vp.y - 450.0) / 9.8))
 	th = maxf(th, 30.0)
 	for s in plot_slots:
 		s.custom_minimum_size = Vector2(tw, th)
@@ -126,7 +149,7 @@ func _pop(c: Control) -> void:
 
 func _hint(msg: String) -> void:
 	label.text = msg
-	get_tree().create_timer(1.2).timeout.connect(func(): _refresh_coins(GameState.coins))
+	get_tree().create_timer(1.2).timeout.connect(func(): _refresh_coins())
 
 
 func _set_color(b: Button, color: Color) -> void:
@@ -140,8 +163,19 @@ func _set_color(b: Button, color: Color) -> void:
 
 
 func _on_crop_pressed(c: int) -> void:
+	if not GameState.crop_unlocked(c):
+		var need: int = GameState.CROPS[c]["unlock"]
+		_hint("Unlocks at level %d" % need)
+		return
 	GameState.selected_crop = c
 	_refresh_crops()
+
+
+func _on_order_pressed(i: int) -> void:
+	if GameState.deliver(i):
+		_pop(order_buttons[i])
+	else:
+		_hint("Need more items on the board")
 
 
 func _on_plot_tapped(s: Slot) -> void:
@@ -195,14 +229,29 @@ func _on_board_pressed() -> void:
 
 
 func _on_upgrades_changed() -> void:
+	_refresh_coins()
 	_refresh_crops()
 	_refresh_grid()
 	_refresh_board()
+	_refresh_orders()
 	_refresh_shop()
 
 
-func _refresh_coins(value: int) -> void:
-	label.text = "Coins: %d" % value
+func _refresh_coins(_value: int = 0) -> void:
+	label.text = "Lv %d    Coins: %d" % [GameState.player_level, GameState.coins]
+	xp_bar.max_value = GameState.xp_needed()
+	xp_bar.value = GameState.xp
+
+
+func _refresh_orders() -> void:
+	for i in order_buttons.size():
+		if i >= GameState.orders.size():
+			continue
+		var o: Dictionary = GameState.orders[i]
+		var crop_name: String = GameState.CROPS[int(o["crop"])]["name"]
+		order_buttons[i].text = "%s L%d x%d\n+%dc  +%dxp" % [crop_name, int(o["level"]), int(o["count"]), int(o["reward"]), int(o["xp"])]
+		var ok := GameState.can_deliver(i)
+		_set_color(order_buttons[i], Color("2e7d32") if ok else Color("4a4f58"))
 
 
 func _refresh_shop(_value: int = 0) -> void:
@@ -225,9 +274,14 @@ func _refresh_shop(_value: int = 0) -> void:
 func _refresh_crops() -> void:
 	for c in crop_buttons.size():
 		var crop_name: String = GameState.CROPS[c]["name"]
-		crop_buttons[c].text = "%s %ds" % [crop_name, GameState.crop_grow_time(c)]
-		var shade := 0.0 if c == GameState.selected_crop else 0.55
-		_set_color(crop_buttons[c], CROP_COLORS[c].darkened(shade))
+		if GameState.crop_unlocked(c):
+			crop_buttons[c].text = "%s %ds" % [crop_name, GameState.crop_grow_time(c)]
+			var shade := 0.0 if c == GameState.selected_crop else 0.55
+			_set_color(crop_buttons[c], CROP_COLORS[c].darkened(shade))
+		else:
+			var need: int = GameState.CROPS[c]["unlock"]
+			crop_buttons[c].text = "%s Lv%d" % [crop_name, need]
+			_set_color(crop_buttons[c], Color("2a2d34"))
 
 
 func _refresh_grid() -> void:
