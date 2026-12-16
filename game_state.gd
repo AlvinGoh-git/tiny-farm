@@ -8,20 +8,20 @@ const SAVE_VERSION := 3
 const PLOT_COUNT := 25
 const BOARD_SIZE := 15
 const MAX_LEVEL := 5
+const MERGE_COUNT := 2  # items needed per merge (try 3 later)
 const CROPS := [
 	{"name": "Wheat", "grow": 8, "mult": 1},
 	{"name": "Carrot", "grow": 15, "mult": 2},
 	{"name": "Corn", "grow": 25, "mult": 3},
 ]
-# sell price by level (index = level)
 const SELL_PRICE := [0, 2, 8, 30, 120, 500]
 
 var coins: int = 0
 var last_save_unix: int = 0
 var selected_crop: int = 0
-var plots: Array = []      # unix time planted, 0 = empty
-var plot_crop: Array = []  # crop index per plot
-var board: Array = []      # item code, 0 = empty. code = crop * 10 + level
+var plots: Array = []
+var plot_crop: Array = []
+var board: Array = []  # code = crop * 10 + level, 0 = empty
 
 
 func _ready() -> void:
@@ -52,20 +52,20 @@ func add_coins(amount: int) -> void:
 	save_game()
 
 
-func _grow_time(i: int) -> int:
+func grow_time(i: int) -> int:
 	return CROPS[plot_crop[i]]["grow"]
 
 
 func plot_state(i: int) -> String:
 	if plots[i] == 0:
 		return "empty"
-	if _now() - plots[i] >= _grow_time(i):
+	if _now() - plots[i] >= grow_time(i):
 		return "ready"
 	return "growing"
 
 
 func seconds_left(i: int) -> int:
-	return max(0, _grow_time(i) - (_now() - plots[i]))
+	return max(0, grow_time(i) - (_now() - plots[i]))
 
 
 func first_empty_slot() -> int:
@@ -84,32 +84,45 @@ func tap_plot(i: int) -> void:
 		"ready":
 			var slot := first_empty_slot()
 			if slot == -1:
-				return  # board full: merge or sell something first
+				return
 			board[slot] = plot_crop[i] * 10 + 1
 			plots[i] = 0
 			board_changed.emit()
 			save_game()
 
 
-func merge_at(slot: int) -> bool:
-	var code: int = board[slot]
-	if code == 0 or item_level(code) >= MAX_LEVEL:
-		return false
-	var matches: Array = []
-	for i in BOARD_SIZE:
-		if board[i] == code:
-			matches.append(i)
-	if matches.size() < 3:
-		return false
-	var removed := 0
-	for i in matches:
-		if i != slot and removed < 2:
-			board[i] = 0
-			removed += 1
-	board[slot] = code + 1
+# returns "move", "merge", "swap", "need_more" or ""
+func drop_on_board(from: int, to: int) -> String:
+	if from == to:
+		return ""
+	var a: int = board[from]
+	var b: int = board[to]
+	if a == 0:
+		return ""
+	var result := "swap"
+	if b == 0:
+		board[to] = a
+		board[from] = 0
+		result = "move"
+	elif a == b and item_level(a) < MAX_LEVEL:
+		var others: Array = []
+		for i in BOARD_SIZE:
+			if i != from and i != to and board[i] == a:
+				others.append(i)
+		var need := MERGE_COUNT - 2
+		if others.size() < need:
+			return "need_more"
+		board[from] = 0
+		for k in need:
+			board[others[k]] = 0
+		board[to] = a + 1
+		result = "merge"
+	else:
+		board[from] = b
+		board[to] = a
 	board_changed.emit()
 	save_game()
-	return true
+	return result
 
 
 func sell_at(slot: int) -> void:
