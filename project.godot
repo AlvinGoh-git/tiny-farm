@@ -19,6 +19,7 @@ config/icon="res://icon.svg"
 
 GameState="*uid://b6soeyttfiria"
 Fx="*uid://bb4feyawm0onw"
+MilestoneUi="*uid://b5hwliqeuvfps"
 
 [display]
 

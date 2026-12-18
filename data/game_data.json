@@ -1,0 +1,20 @@
+{
+	"max_level": 5,
+	"merge_count": 2,
+	"sell_price": [0, 2, 8, 30, 120, 500],
+	"crops": [
+		{"id": "wheat", "name": "Wheat", "grow": 8, "mult": 1, "unlock": 1, "color": "e8c547"},
+		{"id": "carrot", "name": "Carrot", "grow": 15, "mult": 2, "unlock": 2, "color": "f08a24"},
+		{"id": "corn", "name": "Corn", "grow": 25, "mult": 3, "unlock": 3, "color": "6bbf59"}
+	],
+	"plots": {
+		"start": 9,
+		"count": 25,
+		"order": [0, 1, 2, 5, 6, 7, 10, 11, 12, 3, 8, 13, 4, 9, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+		"prices": [100, 180, 300, 450, 650, 900, 1200, 1600, 2100, 2700, 3400, 4200, 5200, 6400, 7800, 9500]
+	},
+	"board": {"start": 15, "max": 20, "expand_price": 500},
+	"growth": {"factor": 0.9, "prices": [150, 400, 900, 1800, 3500]},
+	"orders": {"count": 3},
+	"xp": {"per_level": 30}
+}

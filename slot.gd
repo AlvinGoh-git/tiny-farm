@@ -6,8 +6,6 @@ signal dropped_on(from_index: int, to_slot: Slot)
 
 enum Kind { PLOT, BOARD, SELL }
 
-const CROP_FILES := ["wheat", "carrot", "corn"]
-
 static var _tex_cache := {}
 
 var kind: Kind = Kind.BOARD
@@ -23,7 +21,7 @@ var price := 0
 
 static func crop_texture(c: int) -> Texture2D:
 	if not _tex_cache.has(c):
-		var path := "res://art/%s.png" % CROP_FILES[c]
+		var path := "res://art/%s.png" % GameData.crop_id(c)
 		_tex_cache[c] = load(path) if ResourceLoader.exists(path) else null
 	return _tex_cache[c]
 
@@ -103,13 +101,15 @@ func _draw_crop(center: Vector2, u: float, c: int) -> void:
 		draw_line(center + Vector2(-u * 0.08, u * 0.3), center + Vector2(u * 0.08, u * 0.3), Color("c86a10"), u * 0.06)
 		for dx in [-0.25, 0.0, 0.25]:
 			draw_line(center + Vector2(0, -u * 0.35), center + Vector2(dx * u, -u * 0.95), Color("4caf50"), u * 0.14)
-	else:
+	elif c == 2:
 		_tri(center + Vector2(0, u), center + Vector2(-u * 0.55, -u * 0.1), center + Vector2(-u * 0.05, u * 0.2), Color("4caf50"))
 		_tri(center + Vector2(0, u), center + Vector2(u * 0.55, -u * 0.1), center + Vector2(u * 0.05, u * 0.2), Color("3f9a44"))
 		draw_colored_polygon(_ellipse(center + Vector2(0, -u * 0.15), u * 0.3, u * 0.72), Color("f2c230"))
 		for row in 4:
 			for cx in 2:
 				draw_circle(center + Vector2((cx - 0.5) * u * 0.28, -u * 0.55 + row * u * 0.3), u * 0.06, Color("d9a010"))
+	else:
+		draw_circle(center, u * 0.6, GameData.crop_color(c))
 
 
 func _draw() -> void:
