@@ -19,6 +19,11 @@ var lock_state := 0  # 0 = open, 1 = locked, 2 = can be bought
 var price := 0
 
 
+func _init() -> void:
+	# M1: keep pixel art sharp
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+
 static func crop_texture(c: int) -> Texture2D:
 	if not _tex_cache.has(c):
 		var path := "res://art/%s.png" % GameData.crop_id(c)
@@ -83,10 +88,34 @@ func _draw_lock(center: Vector2, u: float, col: Color) -> void:
 	draw_rect(Rect2(center + Vector2(-w / 2.0, -h * 0.1), Vector2(w, h)), col)
 
 
+# M1: badge colour by level (1 grey ... 5 gold)
+func _badge_color(l: int) -> Color:
+	match l:
+		1:
+			return Color("6b7280")
+		2:
+			return Color("3b82f6")
+		3:
+			return Color("8b5cf6")
+		4:
+			return Color("ec4899")
+	return Color("ffd54a")
+
+
+# M1: draw the picture fitted inside a square, keeping its shape
+func _draw_tex(tex: Texture2D, center: Vector2, u: float) -> void:
+	var ts := tex.get_size()
+	var s := (u * 2.0) / maxf(ts.x, ts.y)
+	var sz := ts * s
+	draw_texture_rect(tex, Rect2(center - sz / 2.0, sz), false)
+
+
 func _draw_crop(center: Vector2, u: float, c: int) -> void:
+	# M1: soft shadow under the crop
+	draw_colored_polygon(_ellipse(center + Vector2(0, u * 0.9), u * 0.7, u * 0.16), Color(0, 0, 0, 0.25))
 	var tex := Slot.crop_texture(c)
 	if tex != null:
-		draw_texture_rect(tex, Rect2(center - Vector2(u, u), Vector2(u, u) * 2.0), false)
+		_draw_tex(tex, center, u)
 		return
 	if c == 0:
 		draw_line(center + Vector2(0, u), center + Vector2(0, -u * 0.7), Color("7a9a3a"), u * 0.1)
@@ -152,6 +181,11 @@ func _draw() -> void:
 				_text(caption, Vector2(0, size.y - 8.0), 16, Color.WHITE)
 	else:
 		if crop >= 0:
-			_draw_crop(center, u * (0.55 + 0.07 * level), crop)
-			draw_circle(Vector2(size.x - 15.0, size.y - 15.0), 11.0, Color(0, 0, 0, 0.6))
-			_text(str(level), Vector2(size.x - 26.0, size.y - 9.0), 16, Color.WHITE, 22.0)
+			# M1: bigger size range, level 1 small ... level 5 fills the slot
+			_draw_crop(center + Vector2(0, -3), u * (0.4 + 0.11 * level), crop)
+			# M1: coloured level badge
+			var bc := Vector2(size.x - 15.0, size.y - 15.0)
+			draw_circle(bc, 12.0, _badge_color(level))
+			draw_arc(bc, 12.0, 0.0, TAU, 20, Color(1, 1, 1, 0.9), 2.0)
+			var tc := Color("3a2a00") if level >= 5 else Color.WHITE
+			_text(str(level), Vector2(size.x - 27.0, size.y - 9.0), 16, tc, 24.0)
